@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import com.sant1sz.preguntale.chat.AsistenteService;
+import com.sant1sz.preguntale.chat.GeminiSaturadoException;
 import com.sant1sz.preguntale.whatsapp.NotificacionWhatsApp.MensajeEntrante;
 
 class ProcesadorMensajesTest {
@@ -91,6 +92,17 @@ class ProcesadorMensajesTest {
         procesador.procesar(texto("wamid.1", AUTORIZADO, "Hola"));
 
         verify(cliente).enviarTexto(AUTORIZADO, ProcesadorMensajes.SIN_CUOTA);
+    }
+
+    @Test
+    void siGeminiYElRespaldoEstanSaturadosPideIntentarEnUnMinuto() {
+        when(asistente.responderPorWhatsApp(anyString(), anyString())).thenThrow(new GeminiSaturadoException(
+                "El modelo de respaldo tampoco respondió", new RuntimeException("503 . high demand")));
+
+        procesador.procesar(texto("wamid.1", AUTORIZADO, "Hola"));
+
+        verify(cliente).enviarTexto(AUTORIZADO, "Estoy con mucha demanda, intenta en un minuto.");
+        verify(cliente, never()).enviarTexto(AUTORIZADO, ProcesadorMensajes.ERROR);
     }
 
     @Test

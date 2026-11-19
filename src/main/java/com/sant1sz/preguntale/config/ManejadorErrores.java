@@ -12,6 +12,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import com.sant1sz.preguntale.chat.GeminiSaturadoException;
+
 @RestControllerAdvice
 public class ManejadorErrores {
 
@@ -24,6 +26,13 @@ public class ManejadorErrores {
                 .findFirst()
                 .orElse("Solicitud inválida");
         return ResponseEntity.badRequest().body(Map.of("error", mensaje));
+    }
+
+    @ExceptionHandler(GeminiSaturadoException.class)
+    public ResponseEntity<Map<String, String>> geminiSaturado(GeminiSaturadoException ex) {
+        log.warn("{}: {}", ex.getMessage(), ex.getCause() == null ? "" : ex.getCause().getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("error", "Estoy con mucha demanda, intenta en un minuto."));
     }
 
     @ExceptionHandler(Exception.class)

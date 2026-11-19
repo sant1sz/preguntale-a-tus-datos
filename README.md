@@ -168,3 +168,7 @@ Debe responder `123`.
 
 > Ten en cuenta la cuota gratuita de Gemini (20 solicitudes por día): cada pregunta gasta 2 o 3. Cuando se agota,
 > el asistente responde por WhatsApp que lo intentes al día siguiente.
+>
+> Si Gemini responde 503 (modelo saturado por alta demanda), el asistente reintenta una vez con un modelo más
+> liviano, configurable con `asistente.modelo-respaldo` (por defecto `gemini-3.1-flash-lite`; vacío lo desactiva).
+> Si el respaldo también falla, responde "Estoy con mucha demanda, intenta en un minuto." (y `/api/chat` devuelve 503).

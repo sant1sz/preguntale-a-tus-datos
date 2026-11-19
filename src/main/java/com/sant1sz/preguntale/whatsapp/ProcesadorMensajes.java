@@ -13,6 +13,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProp
 import org.springframework.stereotype.Component;
 
 import com.sant1sz.preguntale.chat.AsistenteService;
+import com.sant1sz.preguntale.chat.ErroresGemini;
+import com.sant1sz.preguntale.chat.GeminiSaturadoException;
 import com.sant1sz.preguntale.whatsapp.NotificacionWhatsApp.MensajeEntrante;
 
 import jakarta.annotation.PreDestroy;
@@ -33,6 +35,7 @@ public class ProcesadorMensajes {
     static final String MUY_LARGO = "Tu mensaje es muy largo. ¿Me lo puedes escribir más corto?";
     static final String SIN_CUOTA = "Ya usé el límite gratuito de consultas a la IA por hoy. "
             + "Vuelve a intentarlo mañana.";
+    static final String MUCHA_DEMANDA = "Estoy con mucha demanda, intenta en un minuto.";
     static final String ERROR = "No pude responder en este momento. Intenta de nuevo en unos minutos.";
 
     private final AsistenteService asistente;
@@ -94,7 +97,7 @@ public class ProcesadorMensajes {
                     WhatsAppPropiedades.enmascarar(telefono), partes.size(), System.currentTimeMillis() - inicio);
         } catch (Exception e) {
             log.error("WhatsApp: no se pudo responder a {}", WhatsAppPropiedades.enmascarar(telefono), e);
-            enviarSinFallar(telefono, esLimiteDeCuota(e) ? SIN_CUOTA : ERROR);
+            enviarSinFallar(telefono, mensajeDeError(e));
         }
     }
 
@@ -115,15 +118,14 @@ public class ProcesadorMensajes {
         }
     }
 
-    /** Gemini responde 429 cuando se agota la cuota gratuita. */
-    static boolean esLimiteDeCuota(Throwable error) {
-        for (Throwable t = error; t != null; t = t.getCause()) {
-            String mensaje = t.getMessage();
-            if (mensaje != null && (mensaje.contains("429") || mensaje.contains("RESOURCE_EXHAUSTED"))) {
-                return true;
-            }
+    static String mensajeDeError(Throwable error) {
+        if (ErroresGemini.esLimiteDeCuota(error)) {
+            return SIN_CUOTA;
         }
-        return false;
+        if (error instanceof GeminiSaturadoException || ErroresGemini.esAltaDemanda(error)) {
+            return MUCHA_DEMANDA;
+        }
+        return ERROR;
     }
 
     @PreDestroy
