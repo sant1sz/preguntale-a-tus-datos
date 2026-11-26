@@ -4,15 +4,17 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-/** Envía mensajes por la WhatsApp Cloud API (Graph API de Meta). */
+/** Proveedor Meta: envía mensajes por la WhatsApp Cloud API (Graph API). Se activa con whatsapp.proveedor=meta. */
 @Component
 @ConditionalOnBooleanProperty("whatsapp.habilitado")
-public class ClienteWhatsApp {
+@ConditionalOnProperty(name = "whatsapp.proveedor", havingValue = "meta")
+public class ClienteWhatsApp implements CanalWhatsApp {
 
     private final RestClient http;
     private final WhatsAppPropiedades propiedades;
@@ -23,6 +25,7 @@ public class ClienteWhatsApp {
     }
 
     ClienteWhatsApp(WhatsAppPropiedades propiedades, RestClient.Builder builder) {
+        propiedades.validarMeta();
         this.propiedades = propiedades;
         this.http = builder
                 .baseUrl(propiedades.urlGraph())
@@ -30,7 +33,23 @@ public class ClienteWhatsApp {
                 .build();
     }
 
+    @Override
+    public String nombre() {
+        return "Meta";
+    }
+
+    @Override
+    public int maximoCaracteresPorMensaje() {
+        return propiedades.maximoCaracteresPorMensaje();
+    }
+
+    @Override
+    public void avisarQueEstaEscribiendo(String idMensaje) {
+        marcarLeidoYEscribiendo(idMensaje);
+    }
+
     /** Envía un mensaje de texto. Lanza una excepción si Meta lo rechaza. */
+    @Override
     public void enviarTexto(String telefono, String texto) {
         enviar(Map.of(
                 "messaging_product", "whatsapp",

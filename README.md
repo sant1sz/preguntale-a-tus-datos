@@ -89,6 +89,7 @@ en lugar de inventar cifras.
 | GET    | `/api/datos/resumen` | —                  | Conteos, rango de fechas, ventas totales y alertas |
 | GET    | `/webhook/whatsapp` | parámetros `hub.*` de Meta | El `hub.challenge` si el token coincide |
 | POST   | `/webhook/whatsapp` | aviso de Meta firmado | `200` inmediato; la respuesta llega por WhatsApp |
+| POST   | `/webhook/twilio` | formulario de Twilio firmado | TwiML vacío `<Response/>` inmediato; la respuesta llega por WhatsApp |
 
 ## Canal de WhatsApp
 
@@ -96,19 +97,82 @@ El dueño del supermercado le escribe al asistente por WhatsApp, como a cualquie
 en el mismo chat. El asistente recuerda los últimos mensajes de cada número, así que entiende preguntas de
 seguimiento como "¿y ayer?".
 
+Hay dos proveedores; se elige con `whatsapp.proveedor`:
+
+| Proveedor | Valor | Para qué sirve |
+|-----------|-------|----------------|
+| **Twilio** "Try out WhatsApp" | `twilio` (por defecto) | Lo más rápido para probar: el entorno de prueba de la cuenta gratuita, sin verificar negocio |
+| **Meta** WhatsApp Cloud API | `meta` | La API oficial de Meta con su número de prueba |
+
 ### Cómo funciona
 
-1. Meta envía cada mensaje nuevo al webhook `POST /webhook/whatsapp`.
-2. La aplicación valida la firma `X-Hub-Signature-256` (HMAC-SHA256 del cuerpo con el App Secret). Si no
-   coincide, responde `401`.
-3. Descarta los avisos repetidos por id de mensaje (Meta reintenta si no recibe respuesta a tiempo) y responde
-   `200` de inmediato.
-4. En segundo plano: ignora los números que no están autorizados, marca el mensaje como leído, muestra
-   "escribiendo…", consulta al asistente y envía la respuesta con la Graph API.
+1. El proveedor envía cada mensaje nuevo al webhook (`POST /webhook/twilio` o `POST /webhook/whatsapp`).
+2. La aplicación valida la firma. Twilio: `X-Twilio-Signature`, con el `RequestValidator` del SDK oficial y el
+   Auth Token; si no coincide responde `403`. Meta: `X-Hub-Signature-256` (HMAC-SHA256 del cuerpo con el App
+   Secret); si no coincide responde `401`.
+3. Descarta los avisos repetidos por id de mensaje (`MessageSid` en Twilio) y responde de inmediato. Twilio
+   espera respuesta en unos 15 segundos, así que recibe un TwiML vacío (`<Response/>`); Meta recibe `200`.
+4. En segundo plano: ignora los números que no están autorizados, consulta al asistente y envía la respuesta
+   (Twilio: API REST de Mensajes; Meta: Graph API, que además marca el mensaje como leído y muestra "escribiendo…").
 5. La respuesta se adapta a WhatsApp: `*negrita*` con un asterisco, títulos convertidos en negrita, viñetas `•`,
-   tablas convertidas en líneas, y los mensajes de más de 3.500 caracteres se parten en varios numerados `(1/2)`.
+   tablas convertidas en líneas, y los mensajes largos se parten en varios numerados `(1/2)`
+   (a partir de 1.600 caracteres en Twilio, que no acepta más; 3.500 en Meta).
 
-### Configurar la app de Meta (número de prueba)
+### Opción 1: Twilio "Try out WhatsApp" (por defecto)
+
+1. Crea una cuenta gratuita en [twilio.com/try-twilio](https://www.twilio.com/try-twilio).
+2. En la consola entra a **Messaging > Try it out > Send a WhatsApp message**. Ahí aparece el número del
+   entorno de prueba (`+1 737 221 2163`) y un código. **Desde tu celular envía `join <código>`** a ese número
+   por WhatsApp; Twilio responde confirmando que quedaste unido. Solo los celulares que hicieron `join` reciben
+   mensajes. Si pasan varios días sin usarlo, Twilio puede pedir que vuelvas a enviar el `join`.
+3. En la página de inicio de la consola (**Account Info**) copia el **Account SID** y el **Auth Token**.
+4. Abre el túnel (ver abajo) y arma la URL del webhook: `https://TU-URL-DEL-TUNEL/webhook/twilio`.
+5. Agrega todo en `src/main/resources/application-local.properties` (está en `.gitignore`, nunca se sube):
+   ```properties
+   whatsapp.habilitado=true
+   whatsapp.numeros-autorizados=573001234567
+   twilio.account-sid=EL_ACCOUNT_SID
+   twilio.auth-token=EL_AUTH_TOKEN
+   twilio.url-publica-webhook=https://TU-URL-DEL-TUNEL/webhook/twilio
+   ```
+   El número que envía (`twilio.numero-whatsapp=+17372212163`) ya está en `application.properties`, porque
+   no es secreto. Si falta alguna propiedad, la aplicación no arranca y dice cuál es, sin mostrar los valores.
+6. En la consola, en la pestaña **Sandbox settings**, pon en **When a message comes in** la misma URL
+   `https://TU-URL-DEL-TUNEL/webhook/twilio`, método **POST**, y guarda.
+7. Arranca la aplicación y escríbele al número de prueba: "¿Cuánto vendí esta semana?"
+
+> **La URL debe ser exactamente la misma** en Twilio y en `twilio.url-publica-webhook`. Twilio firma la petición
+> con la URL pública del túnel, pero detrás del túnel Spring ve `http://localhost:8080/...`; por eso la firma se
+> valida con la URL configurada. Si no coinciden, el webhook responde `403` y en `logs/app.log` aparece
+> `Twilio: aviso rechazado por firma inválida`. Con Cloudflare Tunnel la URL cambia en cada reinicio: actualízala
+> en los dos lugares (o usa ngrok, que da una URL fija).
+
+### Exponer la API con un túnel gratuito (para los dos proveedores)
+
+Twilio y Meta necesitan una URL pública con HTTPS para llamar al webhook. Para probar desde tu computador sirve un túnel:
+
+**Opción A: Cloudflare Tunnel (sin cuenta)**
+```powershell
+winget install --id Cloudflare.cloudflared
+.\mvnw.cmd spring-boot:run          # en una terminal
+cloudflared tunnel --url http://localhost:8080   # en otra
+```
+Imprime una URL como `https://palabras-al-azar.trycloudflare.com`. Cambia cada vez que lo reinicias, así que
+hay que actualizarla en Twilio o en Meta.
+
+**Opción B: ngrok (con cuenta gratuita, URL fija)**
+```powershell
+winget install ngrok.ngrok
+ngrok config add-authtoken TU_AUTHTOKEN        # una sola vez, desde dashboard.ngrok.com
+ngrok http 8080 --url=tu-dominio.ngrok-free.app  # el dominio gratis que te asigna ngrok
+```
+Como la URL no cambia, el webhook se configura una sola vez.
+
+### Opción 2: Meta WhatsApp Cloud API
+
+Pon `whatsapp.proveedor=meta` en `application-local.properties` y sigue estos pasos.
+
+#### Configurar la app de Meta (número de prueba)
 
 1. En [developers.facebook.com](https://developers.facebook.com/apps) crea una app de tipo **Business** y
    agrégale el producto **WhatsApp**.
@@ -122,6 +186,7 @@ seguimiento como "¿y ayer?".
 4. Agrega todo en `src/main/resources/application-local.properties` (está en `.gitignore`, nunca se sube):
    ```properties
    whatsapp.habilitado=true
+   whatsapp.proveedor=meta
    whatsapp.token-verificacion=una-frase-que-tu-inventes
    whatsapp.app-secret=EL_APP_SECRET
    whatsapp.token-acceso=EL_TOKEN_DE_ACCESO
@@ -131,28 +196,9 @@ seguimiento como "¿y ayer?".
    Los números van con código de país y sin `+` (se aceptan espacios y guiones). Si falta alguna propiedad,
    la aplicación no arranca y dice cuál es, sin mostrar los valores.
 
-### Exponer la API con un túnel gratuito
+#### Registrar el webhook en Meta
 
-Meta necesita una URL pública con HTTPS para llamar al webhook. Para probar desde tu computador sirve un túnel:
-
-**Opción A: Cloudflare Tunnel (sin cuenta)**
-```powershell
-winget install --id Cloudflare.cloudflared
-.\mvnw.cmd spring-boot:run          # en una terminal
-cloudflared tunnel --url http://localhost:8080   # en otra
-```
-Imprime una URL como `https://palabras-al-azar.trycloudflare.com`. Cambia cada vez que lo reinicias, así que
-hay que actualizarla en Meta.
-
-**Opción B: ngrok (con cuenta gratuita, URL fija)**
-```powershell
-winget install ngrok.ngrok
-ngrok config add-authtoken TU_AUTHTOKEN        # una sola vez, desde dashboard.ngrok.com
-ngrok http 8080 --url=tu-dominio.ngrok-free.app  # el dominio gratis que te asigna ngrok
-```
-Como la URL no cambia, el webhook se configura en Meta una sola vez.
-
-Después, en Meta, entra a **WhatsApp > Configuration > Webhook**:
+Con el túnel abierto, en Meta entra a **WhatsApp > Configuration > Webhook**:
 
 1. **Callback URL**: `https://TU-URL-DEL-TUNEL/webhook/whatsapp`
 2. **Verify token**: el mismo valor de `whatsapp.token-verificacion`
@@ -167,7 +213,7 @@ curl "https://TU-URL-DEL-TUNEL/webhook/whatsapp?hub.mode=subscribe&hub.verify_to
 Debe responder `123`.
 
 > Ten en cuenta la cuota gratuita de Gemini (20 solicitudes por día): cada pregunta gasta 2 o 3. Cuando se agota,
-> el asistente responde por WhatsApp que lo intentes al día siguiente.
+> el asistente responde por WhatsApp que lo intentes al día siguiente (con los dos proveedores).
 >
 > Si Gemini responde 503 (modelo saturado por alta demanda), el asistente reintenta una vez con un modelo más
 > liviano, configurable con `asistente.modelo-respaldo` (por defecto `gemini-3.1-flash-lite`; vacío lo desactiva).

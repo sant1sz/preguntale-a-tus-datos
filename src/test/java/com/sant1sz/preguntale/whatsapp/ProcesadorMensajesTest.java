@@ -1,7 +1,6 @@
 package com.sant1sz.preguntale.whatsapp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,14 +29,16 @@ class ProcesadorMensajesTest {
     private static final String AUTORIZADO = "573001234567";
 
     private AsistenteService asistente;
-    private ClienteWhatsApp cliente;
+    private CanalWhatsApp cliente;
     private ProcesadorMensajes procesador;
 
     @BeforeEach
     void preparar() {
         asistente = mock(AsistenteService.class);
-        cliente = mock(ClienteWhatsApp.class);
-        procesador = new ProcesadorMensajes(asistente, cliente, propiedades(List.of("+57 300 123 4567"), 300));
+        cliente = mock(CanalWhatsApp.class);
+        when(cliente.nombre()).thenReturn("Prueba");
+        when(cliente.maximoCaracteresPorMensaje()).thenReturn(300);
+        procesador = new ProcesadorMensajes(asistente, cliente, propiedades(List.of("+57 300 123 4567")));
     }
 
     @Test
@@ -47,14 +48,25 @@ class ProcesadorMensajesTest {
 
         procesador.procesar(texto("wamid.1", AUTORIZADO, "  ¿Cuánto vendí hoy?  "));
 
-        verify(cliente).marcarLeidoYEscribiendo("wamid.1");
+        verify(cliente).avisarQueEstaEscribiendo("wamid.1");
         verify(cliente).enviarTexto(AUTORIZADO, "*Ventas de hoy*\n*Total:* $1.294.400");
+    }
+
+    @Test
+    void reconoceElNumeroEnFormatoDeTwilio() {
+        when(asistente.responderPorWhatsApp("Hola", AUTORIZADO)).thenReturn("¡Hola!");
+
+        procesador.procesar(texto("SM123", "whatsapp:+573001234567", "Hola"));
+
+        verify(cliente).enviarTexto(AUTORIZADO, "¡Hola!");
     }
 
     @Test
     void ignoraLosNumerosNoAutorizados() {
         procesador.procesar(texto("wamid.1", "573009999999", "Hola"));
-        verifyNoInteractions(asistente, cliente);
+        verifyNoInteractions(asistente);
+        verify(cliente, never()).avisarQueEstaEscribiendo(any());
+        verify(cliente, never()).enviarTexto(any(), any());
     }
 
     @Test
@@ -116,7 +128,7 @@ class ProcesadorMensajesTest {
 
     @Test
     void siNoSePuedeMarcarComoLeidoIgualResponde() {
-        doThrow(new RuntimeException("Graph API caída")).when(cliente).marcarLeidoYEscribiendo(any());
+        doThrow(new RuntimeException("Graph API caída")).when(cliente).avisarQueEstaEscribiendo(any());
         when(asistente.responderPorWhatsApp(anyString(), anyString())).thenReturn("Listo");
 
         procesador.procesar(texto("wamid.1", AUTORIZADO, "Hola"));
@@ -126,15 +138,10 @@ class ProcesadorMensajesTest {
     }
 
     @Test
-    void noArrancaSiFaltanCredencialesYNoMuestraLosValores() {
-        var incompletas = new WhatsAppPropiedades(true, "token", null, "secreto-muy-privado", " ",
-                List.of(), "v23.0", "https://graph.facebook.com", 3500);
+    void noArrancaSinNumerosAutorizados() {
         var error = assertThrows(IllegalStateException.class,
-                () -> new ProcesadorMensajes(asistente, cliente, incompletas));
-        assertTrue(error.getMessage().contains("whatsapp.app-secret"));
-        assertTrue(error.getMessage().contains("whatsapp.id-numero-telefono"));
+                () -> new ProcesadorMensajes(asistente, cliente, propiedades(List.of(" "))));
         assertTrue(error.getMessage().contains("whatsapp.numeros-autorizados"));
-        assertFalse(error.getMessage().contains("secreto-muy-privado"));
     }
 
     @Test
@@ -147,8 +154,9 @@ class ProcesadorMensajesTest {
         return new MensajeEntrante(id, telefono, "text", texto);
     }
 
-    private static WhatsAppPropiedades propiedades(List<String> autorizados, int maximo) {
-        return new WhatsAppPropiedades(true, "token", "secreto", "acceso", "106540352242922",
-                autorizados, "v23.0", "https://graph.facebook.com", maximo);
+    private static WhatsAppPropiedades propiedades(List<String> autorizados) {
+        // Solo los números: las credenciales de cada proveedor las valida su cliente
+        return new WhatsAppPropiedades(true, null, null, null, null,
+                autorizados, "v23.0", "https://graph.facebook.com", 3500);
     }
 }

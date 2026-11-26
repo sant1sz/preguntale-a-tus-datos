@@ -20,7 +20,7 @@ import com.sant1sz.preguntale.whatsapp.NotificacionWhatsApp.MensajeEntrante;
 import jakarta.annotation.PreDestroy;
 
 /**
- * Responde los mensajes de WhatsApp en segundo plano, para que el webhook conteste a Meta de inmediato
+ * Responde los mensajes de WhatsApp en segundo plano, para que el webhook conteste a Meta o a Twilio de inmediato
  * aunque Gemini tarde varios segundos.
  */
 @Component
@@ -39,20 +39,21 @@ public class ProcesadorMensajes {
     static final String ERROR = "No pude responder en este momento. Intenta de nuevo en unos minutos.";
 
     private final AsistenteService asistente;
-    private final ClienteWhatsApp cliente;
+    private final CanalWhatsApp cliente;
     private final Set<String> numerosAutorizados;
     private final int maximoCaracteres;
     private final ExecutorService ejecutor = Executors.newVirtualThreadPerTaskExecutor();
     /** Un candado por número: los mensajes de una misma persona se responden en orden. */
     private final Map<String, ReentrantLock> candados = new ConcurrentHashMap<>();
 
-    public ProcesadorMensajes(AsistenteService asistente, ClienteWhatsApp cliente, WhatsAppPropiedades propiedades) {
-        propiedades.validar();
+    public ProcesadorMensajes(AsistenteService asistente, CanalWhatsApp cliente, WhatsAppPropiedades propiedades) {
+        propiedades.validarNumerosAutorizados();
         this.asistente = asistente;
         this.cliente = cliente;
         this.numerosAutorizados = propiedades.numerosAutorizadosNormalizados();
-        this.maximoCaracteres = propiedades.maximoCaracteresPorMensaje();
-        log.info("Canal de WhatsApp activo para {} número(s) autorizado(s).", numerosAutorizados.size());
+        this.maximoCaracteres = cliente.maximoCaracteresPorMensaje();
+        log.info("Canal de WhatsApp activo con {} para {} número(s) autorizado(s).",
+                cliente.nombre(), numerosAutorizados.size());
     }
 
     /** Pone el mensaje en cola y vuelve enseguida. */
@@ -103,7 +104,7 @@ public class ProcesadorMensajes {
 
     private void avisarQueEstaEscribiendo(String idMensaje) {
         try {
-            cliente.marcarLeidoYEscribiendo(idMensaje);
+            cliente.avisarQueEstaEscribiendo(idMensaje);
         } catch (Exception e) {
             log.debug("WhatsApp: no se pudo marcar el mensaje como leído", e);
         }

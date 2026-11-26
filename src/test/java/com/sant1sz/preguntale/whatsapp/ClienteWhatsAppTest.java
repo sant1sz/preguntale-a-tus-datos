@@ -1,5 +1,8 @@
 package com.sant1sz.preguntale.whatsapp;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -59,6 +62,17 @@ class ClienteWhatsAppTest {
 
         cliente.marcarLeidoYEscribiendo("wamid.1");
         servidor.verify();
+    }
+
+    @Test
+    void noArrancaSiFaltanCredencialesYNoMuestraLosValores() {
+        var incompletas = new WhatsAppPropiedades(true, "token", null, "secreto-muy-privado", " ",
+                List.of("573001234567"), "v23.0", "https://graph.facebook.com", 3500);
+        var error = assertThrows(IllegalStateException.class,
+                () -> new ClienteWhatsApp(incompletas, RestClient.builder()));
+        assertTrue(error.getMessage().contains("whatsapp.app-secret"));
+        assertTrue(error.getMessage().contains("whatsapp.id-numero-telefono"));
+        assertFalse(error.getMessage().contains("secreto-muy-privado"));
     }
 
     @Test

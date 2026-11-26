@@ -9,7 +9,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
- * Configuración del canal de WhatsApp (WhatsApp Cloud API de Meta).
+ * Configuración del canal de WhatsApp. Lo común a los dos proveedores (habilitado, números autorizados)
+ * y las credenciales de Meta (whatsapp.proveedor=meta); las de Twilio están en {@link TwilioPropiedades}.
  * Las credenciales van SOLO en application-local.properties.
  *
  * @param habilitado                 activa el webhook y el envío de mensajes
@@ -20,7 +21,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param numerosAutorizados         números que pueden usar el asistente, con código de país (573001234567)
  * @param versionGraph               versión de la Graph API
  * @param urlGraph                   URL base de la Graph API
- * @param maximoCaracteresPorMensaje respuestas más largas se envían en varios mensajes (WhatsApp acepta 4096)
+ * @param maximoCaracteresPorMensaje (Meta) respuestas más largas se envían en varios mensajes (acepta 4096)
  */
 @ConfigurationProperties("whatsapp")
 public record WhatsAppPropiedades(
@@ -42,16 +43,22 @@ public record WhatsAppPropiedades(
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** Falla al arrancar si el canal está activo pero falta alguna credencial (sin mostrar los valores). */
-    public void validar() {
+    /** Para cualquier proveedor: sin números autorizados nadie podría usar el asistente. */
+    public void validarNumerosAutorizados() {
+        if (numerosAutorizadosNormalizados().isEmpty()) {
+            throw new IllegalStateException("WhatsApp está habilitado pero falta whatsapp.numeros-autorizados");
+        }
+    }
+
+    /** Proveedor Meta: falla al arrancar si falta alguna credencial (sin mostrar los valores). */
+    public void validarMeta() {
         List<String> faltan = new ArrayList<>();
         if (vacio(tokenVerificacion)) faltan.add("whatsapp.token-verificacion");
         if (vacio(appSecret)) faltan.add("whatsapp.app-secret");
         if (vacio(tokenAcceso)) faltan.add("whatsapp.token-acceso");
         if (vacio(idNumeroTelefono)) faltan.add("whatsapp.id-numero-telefono");
-        if (numerosAutorizadosNormalizados().isEmpty()) faltan.add("whatsapp.numeros-autorizados");
         if (!faltan.isEmpty()) {
-            throw new IllegalStateException("WhatsApp está habilitado pero faltan propiedades en "
+            throw new IllegalStateException("WhatsApp con Meta está habilitado pero faltan propiedades en "
                     + "application-local.properties: " + String.join(", ", faltan));
         }
         if (maximoCaracteresPorMensaje < 200 || maximoCaracteresPorMensaje > 4096) {

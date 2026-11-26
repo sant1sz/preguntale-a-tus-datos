@@ -61,6 +61,19 @@
             <scope>test</scope>
         </dependency>
         <!-- Base en memoria (modo MySQL) para probar las herramientas sin depender de MySQL -->
+        <!-- SDK oficial de Twilio: valida la firma de los webhooks y envía mensajes de WhatsApp -->
+        <dependency>
+            <groupId>com.twilio.sdk</groupId>
+            <artifactId>twilio</artifactId>
+            <version>13.1.0</version>
+            <exclusions>
+                <!-- Solo se usa para generar TwiML con sus clases; sin excluirlo, Spring MVC podría responder en XML -->
+                <exclusion>
+                    <groupId>com.fasterxml.jackson.dataformat</groupId>
+                    <artifactId>jackson-dataformat-xml</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>

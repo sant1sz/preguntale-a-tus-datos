@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,13 +24,14 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Webhook de la WhatsApp Cloud API.
+ * Webhook de la WhatsApp Cloud API de Meta (whatsapp.proveedor=meta).
  * GET: Meta lo llama una vez para verificar que el webhook es nuestro.
  * POST: Meta avisa cada mensaje nuevo; se valida la firma, se descartan repetidos y se responde 200 enseguida.
  */
 @RestController
 @RequestMapping("/webhook/whatsapp")
 @ConditionalOnBooleanProperty("whatsapp.habilitado")
+@ConditionalOnProperty(name = "whatsapp.proveedor", havingValue = "meta")
 public class WhatsAppWebhookController {
 
     private static final Logger log = LoggerFactory.getLogger(WhatsAppWebhookController.class);
